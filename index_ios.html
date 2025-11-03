@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Workout Timer</title>
+
+<!-- iOS home‑screen icon: gradient background with “WT” initials -->
+<link rel="apple-touch-icon" href="data:image/svg+xml;utf8,
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'>
+<defs>
+<linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>
+<stop stop-color='%2300ff99'/><stop offset='0.5' stop-color='%237b61ff'/><stop offset='1' stop-color='%2300ccff'/>
+</linearGradient>
+</defs>
+<rect width='512' height='512' rx='110' fill='url(%23g)'/>
+<text x='50%' y='57%' text-anchor='middle' font-size='220'
+      font-family='SF Pro Display,Helvetica,Arial,sans-serif'
+      fill='white' font-weight='700'>WT</text>
+</svg>">
+
+<style>
+:root{
+  --on-color:#00ff99;
+  --off-color:#7b61ff;
+  --bg-grad:linear-gradient(135deg,#00ff99,#7b61ff,#00ccff);
+  font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif;
+}
+body{
+  margin:0;
+  background:var(--bg-grad);
+  background-size:300% 300%;
+  animation:shift 10s ease infinite;
+  display:flex;
+  flex-direction:column;
+  min-height:100vh;
+  color:white;
+  text-align:center;
+}
+@keyframes shift{
+  0%{background-position:0% 50%}
+  50%{background-position:100% 50%}
+  100%{background-position:0% 50%}
+}
+.controls{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:6px;
+  padding:8px;
+}
+.controls input,
+.controls select{
+  font-size:1em;
+  border-radius:6px;
+  border:none;
+  padding:4px 6px;
+  text-align:center;
+}
+button{
+  font-size:1em;
+  padding:6px 12px;
+  border:none;
+  border-radius:10px;
+  background:rgba(255,255,255,.2);
+  color:white;
+  cursor:pointer;
+}
+button:hover{ transform:scale(1.05); }
+
+#planner{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:8px;
+  width:90%;
+  max-width:450px;
+  margin:8px auto;
+}
+.exercise{
+  width:100%;
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  border-radius:12px;
+  padding:8px 10px;
+  color:white;
+  font-weight:600;
+  cursor:grab;
+  user-select:none;
+}
+.exercise input[type=text]{
+  background:transparent;
+  border:none;
+  color:white;
+  font-size:1.1em;
+  text-align:center;
+  font-weight:600;
+}
+.exercise input[type=text]:focus{
+  outline:none;
+  background:rgba(255,255,255,.2);
+  border-radius:8px;
+}
+.exercise .tile-controls{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-top:4px;
+}
+.exercise .tile-controls input[type=checkbox]{
+  transform:scale(1.2);
+}
+.exercise .custom-fields{
+  display:none;
+  gap:6px;
+  margin-top:4px;
+}
+.exercise .custom-fields input{
+  width:70px;
+  font-size:.9em;
+  border:none;
+  border-radius:6px;
+  text-align:center;
+}
+.dragging{ opacity:.6; }
+
+.display{
+  font-size:2.2em;
+  margin-top:12px;
+  text-shadow:0 0 12px rgba(255,255,255,.7);
+}
+.timer{
+  font-size:2em;
+  margin-bottom:10px;
+}
+#plansBar{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:8px;
+  padding:8px;
+  margin-top:auto;
+}
+#plansBar select{
+  font-size:1em;
+  border-radius:6px;
+  border:none;
+  padding:4px 6px;
+}
+#saveCheck{
+  opacity:0;
+  color:#22c55e;
+  transition:opacity .3s;
+  margin-left:4px;
+}
+</style>
+</head>
+<body>
+<!-- Top controls -->
+<div class="controls">
+  <label>Voice: <select id="voiceSelect"></select></label>
+  <label><input type="checkbox" id="numbersOnly"> Numbers Only</label>
+  <label>On (s): <input type="number" id="onTime" value="20"></label>
+  <label>Off (s): <input type="number" id="offTime" value="10"></label>
+  <!-- Add button text uses requested wording -->
+  <button id="addExerciseBtn">➕ Add excise</button>
+  <button id="startBtn">Start</button>
+  <button id="stopBtn">Stop</button>
+  <button id="clearPlanBtn">Clear</button>
+</div>
+
+<!-- Exercises will appear here -->
+<div id="planner"></div>
+
+<!-- Plans bar: choose plan, save, delete -->
+<div id="plansBar">
+  <select id="plansSelect"></select>
+  <button id="savePlanBtn">💾 Save Plan</button>
+  <span id="saveCheck">✅</span>
+  <button id="deletePlanBtn">🗑️ Delete</button>
+</div>
+
+<!-- Timer display -->
+<div class="display" id="phase">Ready</div>
+<div class="timer" id="countdown">0</div>
+
+<script>
+/* ======= ELEMENT REFERENCES ======= */
+const planner      = document.getElementById('planner'),
+      addBtn       = document.getElementById('addExerciseBtn'),
+      clearBtn     = document.getElementById('clearPlanBtn'),
+      onInput      = document.getElementById('onTime'),
+      offInput     = document.getElementById('offTime'),
+      startBtn     = document.getElementById('startBtn'),
+      stopBtn      = document.getElementById('stopBtn'),
+      phaseDisplay = document.getElementById('phase'),
+      countdownDisplay = document.getElementById('countdown'),
+      numbersOnly  = document.getElementById('numbersOnly'),
+      voiceSelect  = document.getElementById('voiceSelect'),
+      plansSelect  = document.getElementById('plansSelect'),
+      saveBtn      = document.getElementById('savePlanBtn'),
+      saveCheck    = document.getElementById('saveCheck'),
+      deleteBtn    = document.getElementById('deletePlanBtn');
+
+/* ======= GLOBAL STATE ======= */
+let timer = null;
+let exercises = [];
+let stopped = false;
+let currentIndex = 0;
+let isOn = true;
+let timeLeft = 0;
+let voices = [];
+let currentPlan = 'Default';
+
+/* ======= VOICE INITIALIZATION ======= */
+function populateVoices() {
+  voices = speechSynthesis.getVoices();
+  voiceSelect.innerHTML = '';
+  voices.forEach((v, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = `${v.name} (${v.lang})`;
+    voiceSelect.appendChild(opt);
+  });
+  // Prefer female voice if available
+  const prefIndex = voices.findIndex(v =>
+    v.name.toLowerCase().includes('female') ||
+    v.name.toLowerCase().includes('samantha')
+  );
+  if (prefIndex >= 0) voiceSelect.value = prefIndex;
+}
+speechSynthesis.onvoiceschanged = populateVoices;
+populateVoices();
+
+/* ======= SPEAK HELPER ======= */
+function speak(text) {
+  const utter = new SpeechSynthesisUtterance(text);
+  const v = voices[voiceSelect.value];
+  if (v) utter.voice = v;
+  utter.rate = 1.05;
+  utter.lang = 'en-US';
+  speechSynthesis.cancel();
+  speechSynthesis.speak(utter);
+}
+
+/* ======= TILE CREATION ======= */
+const colorPalette = [
+  '#f87171', '#facc15', '#34d399', '#60a5fa', '#a78bfa',
+  '#f472b6', '#fb923c', '#22d3ee', '#4ade80', '#f9a8d4'
+];
+function makeExercise(data = {}, color) {
+  const div = document.createElement('div');
+  div.className = 'exercise';
+  div.draggable = true;
+  div.style.background = color || colorPalette[Math.floor(Math.random() * colorPalette.length)];
+  div.innerHTML = `
+    <input type="text" value="${data.name || 'Exercise'}">
+    <div class="tile-controls">
+      <label>
+        <input type="checkbox" class="customToggle"${data.custom ? ' checked' : ''}>
+        Custom
+      </label>
+      <div>
+        <button class="dupBtn">📄</button>
+        <button class="delBtn">🗑️</button>
+      </div>
+    </div>
+    <div class="custom-fields"${data.custom ? ' style="display:flex"' : ''}>
+      <input type="number" class="onTime"  value="${data.on  || 20}" placeholder="On">
+      <input type="number" class="offTime" value="${data.off || 10}" placeholder="Off">
+    </div>
+  `;
+  // Attach interactivity (dragging, delete/duplicate, toggles)
+  attachEvents(div);
+  return div;
+}
+
+/* ======= ATTACH EVENTS TO A TILE ======= */
+function attachEvents(div) {
+  const deleteBtnTile   = div.querySelector('.delBtn');
+  const duplicateBtn    = div.querySelector('.dupBtn');
+  const customToggle    = div.querySelector('.customToggle');
+  const customFieldsDiv = div.querySelector('.custom-fields');
+
+  // Required for drag to work in Safari/Chrome
+  div.addEventListener('dragstart', (event) => {
+    event.dataTransfer.setData('text/plain', '');
+    event.dataTransfer.effectAllowed = 'move';
+    div.classList.add('dragging');
+  });
+  div.addEventListener('dragend', () => {
+    div.classList.remove('dragging');
+  });
+
+  // Delete tile
+  deleteBtnTile.onclick = () => {
+    div.remove();
+  };
+  // Duplicate tile
+  duplicateBtn.onclick = () => {
+    const copyData = getTileData(div);
+    const copy     = makeExercise(copyData, copyData.color);
+    planner.insertBefore(copy, div.nextSibling);
+  };
+  // Toggle custom fields visibility
+  customToggle.onchange = () => {
+    customFieldsDiv.style.display = customToggle.checked ? 'flex' : 'none';
+  };
+}
+
+/* ======= UTILITY: GET DATA FROM TILE ======= */
+function getTileData(div) {
+  return {
+    name:   div.querySelector('input[type=text]').value,
+    custom: div.querySelector('.customToggle').checked,
+    on:     div.querySelector('.onTime').value,
+    off:    div.querySelector('.offTime').value,
+    color:  div.style.background
+  };
+}
+
+/* ======= DRAG‑AND‑DROP: REORDER TILES ======= */
+planner.addEventListener('dragover', (event) => {
+  event.preventDefault();
+  const dragging = document.querySelector('.exercise.dragging');
+  if (!dragging) return;
+
+  // Determine the element to insert before
+  const siblings = [...planner.querySelectorAll('.exercise:not(.dragging)')];
+  const afterElement = siblings.reduce(
+    (closest, child) => {
+      const box = child.getBoundingClientRect();
+      const offset = event.clientY - box.top - box.height / 2;
+      if (offset < 0 && offset > closest.offset) {
+        return { offset: offset, element: child };
+      } else {
+        return closest;
+      }
+    },
+    { offset: Number.NEGATIVE_INFINITY }
+  ).element;
+
+  if (afterElement == null) {
+    planner.appendChild(dragging);
+  } else {
+    planner.insertBefore(dragging, afterElement);
+  }
+});
+
+/* ======= PLAN SNAPSHOT AND FREEZE FUNCTIONS ======= */
+function snapshot() {
+  return [...planner.children].map(getTileData);
+}
+function freezeInputs(state) {
+  // Disable or enable all inputs and buttons during a workout
+  planner.querySelectorAll('input,button').forEach(el => {
+    el.disabled = state;
+  });
+  onInput.disabled     = state;
+  offInput.disabled    = state;
+  numbersOnly.disabled = state;
+  voiceSelect.disabled = state;
+  plansSelect.disabled = state;
+  saveBtn.disabled     = state;
+  deleteBtn.disabled   = state;
+  clearBtn.disabled    = state;
+  addBtn.disabled      = state;
+}
+
+/* ======= 3‑2‑1 GO COUNTDOWN ======= */
+function countdown321() {
+  return new Promise(async resolve => {
+    for (const n of [3, 2, 1]) {
+      phaseDisplay.textContent = n;
+      countdownDisplay.textContent = '';
+      speak(String(n));
+      await new Promise(r => setTimeout(r, 800));
+    }
+    phaseDisplay.textContent = 'Go!';
+    speak('Go');
+    await new Promise(r => setTimeout(r, 500));
+    resolve();
+  });
+}
+
+/* ======= PLAN MANAGEMENT: SAVE, LOAD, DELETE ======= */
+function refreshPlans() {
+  plansSelect.innerHTML = '';
+  const keys = Object.keys(localStorage).filter(k => k.startsWith('plan_'));
+  keys.forEach(key => {
+    const name = key.replace('plan_', '');
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = name;
+    plansSelect.appendChild(opt);
+  });
+  plansSelect.value = currentPlan;
+}
+
+function savePlan(name) {
+  const data = snapshot();
+  localStorage.setItem('plan_' + name, JSON.stringify(data));
+  refreshPlans();
+  saveCheck.style.opacity = 1;
+  setTimeout(() => { saveCheck.style.opacity = 0; }, 1500);
+}
+
+function loadPlan(name) {
+  planner.innerHTML = '';
+  const stored = localStorage.getItem('plan_' + name);
+  if (!stored) {
+    // Create default exercise if plan is empty
+    addExercise();
+    return;
+  }
+  const items = JSON.parse(stored);
+  if (!items.length) {
+    addExercise();
+    return;
+  }
+  items.forEach(item => {
+    planner.appendChild(makeExercise(item, item.color));
+  });
+}
+
+function deletePlan(name) {
+  localStorage.removeItem('plan_' + name);
+  refreshPlans();
+  if (currentPlan === name) {
+    currentPlan = 'Default';
+    loadPlan(currentPlan);
+  }
+}
+
+/* ======= ADD A NEW EXERCISE TILE ======= */
+function addExercise() {
+  const tile = makeExercise();
+  planner.appendChild(tile);
+  // Provide audible feedback
+  speak('Exercise added');
+}
+
+/* ======= NUMBERS‑ONLY TOGGLE ======= */
+numbersOnly.onchange = () => {
+  const inputs = planner.querySelectorAll('.exercise input[type=text]');
+  inputs.forEach((input, index) => {
+    if (numbersOnly.checked) {
+      input.value = String(index + 1);
+    }
+  });
+};
+
+/* ======= TIMER LOGIC ======= */
+async function runPhase() {
+  if (stopped) return;
+  if (currentIndex >= exercises.length) {
+    phaseDisplay.textContent = 'Done!';
+    countdownDisplay.textContent = '';
+    speak('Workout complete');
+    freezeInputs(false);
+    return;
+  }
+  const ex = exercises[currentIndex];
+  if (isOn) {
+    await countdown321();
+    // ON phase
+    const duration = parseInt(ex.custom ? ex.on : onInput.value);
+    timeLeft = isNaN(duration) ? 0 : duration;
+    phaseDisplay.textContent = `${ex.name} ON`;
+    phaseDisplay.style.color = 'var(--on-color)';
+    speak(`${ex.name} on`);
+  } else {
+    // OFF phase
+    const duration = parseInt(ex.custom ? ex.off : offInput.value);
+    timeLeft = isNaN(duration) ? 0 : duration;
+    phaseDisplay.textContent = `${ex.name} OFF`;
+    phaseDisplay.style.color = 'var(--off-color)';
+    speak(`${ex.name} off`);
+  }
+  countdownDisplay.textContent = timeLeft;
+  timer = setInterval(() => {
+    timeLeft--;
+    countdownDisplay.textContent = timeLeft;
+    if (timeLeft <= 0) {
+      clearInterval(timer);
+      if (isOn) {
+        isOn = false;
+        runPhase();
+      } else {
+        isOn = true;
+        currentIndex++;
+        runPhase();
+      }
+    }
+  }, 1000);
+}
+
+function startTimer() {
+  clearInterval(timer);
+  stopped = false;
+  freezeInputs(true);
+  // take a snapshot of the current plan
+  exercises = JSON.parse(JSON.stringify(snapshot()));
+  currentIndex = 0;
+  isOn = true;
+  runPhase();
+}
+
+function stopTimer() {
+  stopped = true;
+  clearInterval(timer);
+  speechSynthesis.cancel();
+  phaseDisplay.textContent = 'Stopped';
+  countdownDisplay.textContent = '0';
+  freezeInputs(false);
+}
+
+/* ======= EVENT BINDINGS ======= */
+addBtn.onclick    = () => { addExercise(); };
+clearBtn.onclick  = () => {
+  planner.innerHTML = '';
+  addExercise();
+};
+startBtn.onclick  = startTimer;
+stopBtn.onclick   = stopTimer;
+
+saveBtn.onclick   = () => {
+  const name = prompt('Save plan as:', currentPlan) || currentPlan;
+  currentPlan = name;
+  savePlan(name);
+};
+deleteBtn.onclick = () => {
+  if (confirm(`Delete plan ${currentPlan}?`)) {
+    deletePlan(currentPlan);
+  }
+};
+plansSelect.onchange = () => {
+  currentPlan = plansSelect.value;
+  loadPlan(currentPlan);
+};
+
+/* ======= INITIALIZATION ======= */
+// On first run, ensure a default plan exists
+if (!localStorage.getItem('plan_Default')) {
+  localStorage.setItem('plan_Default', JSON.stringify([
+    { name:'Exercise', custom:false, on:20, off:10, color: colorPalette[0] }
+  ]));
+}
+refreshPlans();
+loadPlan(currentPlan);
+</script>
+</body>
+</html>
